@@ -52,6 +52,15 @@ Run `bash packaging/build.sh` to build the `.deb`. For an uninstalled preview, r
 
 Desktop Guard uses [ClamAV](https://www.clamav.net/), [Rootkit Hunter](https://rkhunter.sourceforge.net/), [UFW](https://launchpad.net/ufw), [GUFW](https://gufw.org/), and [Timeshift](https://github.com/linuxmint/timeshift). These projects are maintained separately.
 
+## Publish a release
+
+1. Build the new version with `bash packaging/build.sh` and run the smoke checks on Linux Mint.
+2. On the signing machine, regenerate the signed update feed with `bash packaging/build-apt-repository.sh outputs/desktop-guard_VERSION_all.deb`, replacing `VERSION` with the release version.
+3. Commit the new package and generated APT index files under `docs/apt/` together. GitHub Pages publishes that folder. Use the existing signing key so installed clients can verify the update.
+4. Verify that APT accepts the live feed and offers the new version over the previous one. Publish the same `.deb` to GitHub Releases and update the README installer link.
+
+Publish only the public signing key. Keep the private key on the signing machine and the encrypted recovery copy in your backup storage.
+
 ## Licence
 
 Desktop Guard is available under the [MIT licence](LICENSE). Its system dependencies retain their own licences.
