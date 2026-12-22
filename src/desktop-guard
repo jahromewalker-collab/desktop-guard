@@ -11,6 +11,7 @@ import threading
 import time
 from pathlib import Path
 
+import cairo
 import gi
 gi.require_version("Gtk", "3.0")
 gi.require_version("Gdk", "3.0")
@@ -35,6 +36,8 @@ button { border-radius: 6px; }
 .sidebar button { background: transparent; border-color: transparent; }
 .sidebar button:hover { background: #223139; }
 .sidebar button.selected { background: #245263; color: #e2faff; }
+.section-icon { color: #b5c0ca; }
+.sidebar button.selected .section-icon, .drop-icon { color: #62def1; }
 progressbar progress { background: #62def1; }
 """
 
@@ -54,10 +57,68 @@ def add(container, *children):
     for child in children:
         container.pack_start(child, False, False, 0)
 
-def card(title):
+def icon(name, size=18, accent=False):
+    if name in ("bug", "firewall", "drop-folder"):
+        image = Gtk.DrawingArea()
+        image.set_size_request(size, size)
+        image.connect("draw", draw_outline, name, size)
+    else:
+        image = Gtk.Image.new_from_icon_name(name, Gtk.IconSize.MENU)
+        image.set_pixel_size(size)
+    image.set_valign(Gtk.Align.CENTER)
+    image.get_style_context().add_class("drop-icon" if accent else "section-icon")
+    return image
+
+def draw_outline(widget, context, name, size):
+    color = widget.get_style_context().get_color(widget.get_state_flags())
+    Gdk.cairo_set_source_rgba(context, color)
+    context.translate((widget.get_allocated_width() - size) / 2,
+                      (widget.get_allocated_height() - size) / 2)
+    context.scale(size / 24, size / 24)
+    context.set_line_width(1.65)
+    context.set_line_cap(cairo.LINE_CAP_ROUND)
+    context.set_line_join(cairo.LINE_JOIN_ROUND)
+
+    def line(*points):
+        context.move_to(*points[0])
+        for point in points[1:]:
+            context.line_to(*point)
+
+    if name == "bug":
+        context.new_sub_path()
+        context.arc(12, 6, 3, math.pi, math.tau)
+        context.new_sub_path()
+        context.arc(12, 13, 6, 0, math.tau)
+        line((9, 4), (7, 2))
+        line((15, 4), (17, 2))
+        line((12, 8), (12, 19))
+        for edge, outer in ((6, 3), (18, 21)):
+            line((edge + (1 if edge == 6 else -1), 9), (outer, 7))
+            line((edge, 13), (outer, 13))
+            line((edge + (1 if edge == 6 else -1), 17), (outer, 20))
+    elif name == "firewall":
+        context.rectangle(3, 5, 18, 14)
+        line((3, 10), (21, 10))
+        line((3, 14), (21, 14))
+        line((9, 5), (9, 10))
+        line((15, 10), (15, 14))
+        line((9, 14), (9, 19))
+    else:
+        line((2, 20), (2, 5), (8, 5), (10, 8), (22, 8), (22, 20), (2, 20))
+        line((12, 10), (12, 17))
+        line((9, 14), (12, 17), (15, 14))
+    context.stroke()
+    return False
+
+def icon_label(title, name, style=None):
+    row = box(False, spacing=8)
+    add(row, icon(name), label(title, style))
+    return row
+
+def card(title, symbol=None):
     widget = box()
     widget.get_style_context().add_class("card")
-    add(widget, label(title, "brand"))
+    add(widget, icon_label(title, symbol, "brand") if symbol else label(title, "brand"))
     return widget
 
 def button(title, action, style=None):
@@ -106,10 +167,10 @@ class DesktopGuard(Gtk.Application):
         root.pack_start(self.stack, True, True, 0)
         self.pages = {}
         self.navigation = {}
-        for name, handler in (
-            ("Overview", self.overview), ("Scan history", self.history),
-            ("Quarantine", self.quarantine), ("Firewall", self.firewall),
-            ("Settings", self.settings), ("About", self.about),
+        for name, handler, symbol in (
+            ("Overview", self.overview, "go-home-symbolic"), ("Scan history", self.history, "document-open-recent-symbolic"),
+            ("Quarantine", self.quarantine, "changes-prevent-symbolic"), ("Firewall", self.firewall, "firewall"),
+            ("Settings", self.settings, "preferences-system-symbolic"), ("About", self.about, "help-about-symbolic"),
         ):
             content = box(spacing=14)
             content.set_border_width(22)
@@ -118,7 +179,11 @@ class DesktopGuard(Gtk.Application):
             scroll.add(content)
             self.stack.add_named(scroll, name)
             self.pages[name] = content
-            self.navigation[name] = button(name, lambda title=name: self.navigate(title))
+            item = Gtk.Button()
+            item.get_accessible().set_name(name)
+            item.add(icon_label(name, symbol))
+            item.connect("clicked", lambda _, title=name: self.navigate(title))
+            self.navigation[name] = item
             add(sidebar, self.navigation[name])
             handler(content)
         self.tray = Gtk.StatusIcon.new_from_file(str(ICON))
@@ -171,13 +236,13 @@ class DesktopGuard(Gtk.Application):
     def overview(self, page):
         add(page, label("Overview", "title"), label(socket.gethostname(), "muted"))
         cards = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10, homogeneous=True)
-        for title, attr, caption, action in (
-            ("Real-time protection", "protection", "Watched folders", lambda: self.navigate("Settings")),
-            ("Signature updates", "signature", "Update now", self.update),
-            ("Rootkit checks", "root_status", "Run check", self.rootkit),
-            ("Firewall", "firewall_status", "View rules", lambda: self.navigate("Firewall")),
+        for title, attr, caption, action, symbol in (
+            ("Real-time protection", "protection", "Watched folders", lambda: self.navigate("Settings"), "security-high-symbolic"),
+            ("Signature updates", "signature", "Update now", self.update, "view-refresh-symbolic"),
+            ("Rootkit checks", "root_status", "Run check", self.rootkit, "system-search-symbolic"),
+            ("Firewall", "firewall_status", "View rules", lambda: self.navigate("Firewall"), "firewall"),
         ):
-            section = card(title)
+            section = card(title, symbol)
             field = label("Checking…", "muted")
             setattr(self, attr, field)
             add(section, field, button(caption, action))
@@ -191,7 +256,9 @@ class DesktopGuard(Gtk.Application):
         actions.set_halign(Gtk.Align.CENTER)
         add(actions, button("Choose file", lambda: self.choose(False), "accent"),
             button("Choose folder", lambda: self.choose(True)))
-        add(drop, headline, actions)
+        drop_icon = icon("drop-folder", size=48, accent=True)
+        drop_icon.set_halign(Gtk.Align.CENTER)
+        add(drop, drop_icon, headline, actions)
         drop.drag_dest_set(Gtk.DestDefaults.ALL, [Gtk.TargetEntry.new("text/uri-list", 0, 0)],
                            Gdk.DragAction.COPY)
         drop.connect("drag-data-received", self.dropped)
@@ -219,14 +286,14 @@ class DesktopGuard(Gtk.Application):
         add(results, chart_row)
         row.pack_start(activity, True, True, 0)
         row.pack_start(results, True, True, 0)
-        snapshots = card("System snapshots")
+        snapshots = card("System snapshots", "camera-photo-symbolic")
         self.snapshot_status = label("Use Timeshift to see your snapshots. By default, home files are excluded.", "muted")
         add(snapshots, self.snapshot_status)
         controls = box(False)
         add(controls, button("Check last snapshot", self.snapshot_check),
             button("Open Timeshift", lambda: self.launch("timeshift-gtk")))
         add(snapshots, controls)
-        recent = card("Recent real-time detections")
+        recent = card("Recent real-time detections", "bug")
         self.recent = label("Checking local logs…", "muted")
         self.recent.set_ellipsize(Pango.EllipsizeMode.END)
         add(recent, self.recent)
