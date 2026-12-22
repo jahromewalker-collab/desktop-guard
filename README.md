@@ -1,5 +1,13 @@
 # Desktop Guard
 
+**[Download Desktop Guard for Linux Mint (.deb)](https://github.com/jahromewalker-collab/desktop-guard/releases/download/v0.1.1/desktop-guard_0.1.1_all.deb)**
+
+1. Open your **Downloads** folder and double-click the Desktop Guard file ending in `.deb`.
+2. Click **Install Package** and enter your password if prompted.
+3. Open **Desktop Guard** from the Mint application menu.
+
+GitHub’s **Source code (zip)** is for building the app from source.
+
 I created Desktop Guard for people moving from Windows to Linux who miss having one place to see what their security tools are doing. When you’re new to Linux, an unfamiliar filename, an open connection, or a scanner warning can be hard to put in context. I wanted a simple way to see what’s running, what needs a closer look, and what I can do next.
 
 Desktop Guard brings ClamAV scans and quarantine, Rootkit Hunter checks, UFW firewall rules and network activity, and Timeshift snapshot status into one Linux Mint dashboard. It uses the existing system tools and was developed with AI assistance.
