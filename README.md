@@ -14,7 +14,7 @@ Desktop Guard brings ClamAV scans and quarantine, Rootkit Hunter checks, UFW fir
 
 This is an early preview. The dashboard, ClamAV file scanning, and quarantine workflow were tested on an existing Linux Mint 22.3 installation. Clean installation and the administrator workflows still need broader testing. A full scan can take a long time. The progress bar tracks completed stages and the timer shows how long the scan has been running.
 
-![Desktop Guard overview on Linux Mint with example scan results](assets/screenshot.png)
+![Desktop Guard overview on Linux Mint with example scan results](https://raw.githubusercontent.com/jahromewalker-collab/desktop-guard/v0.1.2/assets/screenshot.png)
 
 ## Install on Linux Mint 22.3
 
