@@ -7,7 +7,7 @@ chmod 755 "$stage"
 install -d "$stage/DEBIAN" outputs
 cat > "$stage/DEBIAN/control" <<'CONTROL'
 Package: desktop-guard
-Version: 0.1.1
+Version: 0.1.2
 Architecture: all
 Section: utils
 Priority: optional
@@ -26,6 +26,7 @@ install -Dm644 assets/desktop-guard.png "$stage/usr/share/icons/hicolor/256x256/
 install -Dm644 packaging/desktop-guard.desktop "$stage/usr/share/applications/desktop-guard.desktop"
 install -Dm644 packaging/io.github.desktopguard.admin.policy "$stage/usr/share/polkit-1/actions/io.github.desktopguard.admin.policy"
 install -Dm644 README.md "$stage/usr/share/doc/desktop-guard/README.md"
+install -Dm644 LICENSE "$stage/usr/share/doc/desktop-guard/copyright"
 install -d "$stage/usr/bin"
 ln -s /usr/lib/desktop-guard/desktop-guard "$stage/usr/bin/desktop-guard"
-dpkg-deb --root-owner-group --build "$stage" outputs/desktop-guard_0.1.1_all.deb
+dpkg-deb --root-owner-group --build "$stage" outputs/desktop-guard_0.1.2_all.deb
