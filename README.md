@@ -26,6 +26,12 @@ sudo apt install ./desktop-guard_0.1.2_all.deb
 
 Open Desktop Guard from the application menu. APT installs the required tools from your configured repositories. The package uses your existing system services and configuration. The Settings page shows the current ClamAV watched folders and exclusions. Choose **Watch my Home folder** to opt into the Home profile. It excludes the default cache, Trash, Steam library and quarantine paths and saves the original ClamAV configuration before applying changes.
 
+## Updates through Mint Update Manager
+
+[Download the Desktop Guard update setup package](https://github.com/jahromewalker-collab/desktop-guard/releases/download/v0.1.2/desktop-guard-repository_1.0_all.deb) and install it once. Open **Update Manager** and click **Refresh**. When a new Desktop Guard version is published, Mint will offer it with your regular updates.
+
+The setup package installs the Desktop Guard software source and its public signing key. To remove the source, uninstall the `desktop-guard-repository` package.
+
 ## Scans and protection
 
 - Drop local files or folders onto Overview, or use **Scan Home**.
