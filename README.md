@@ -1,6 +1,6 @@
 # Desktop Guard
 
-**[Download Desktop Guard for Linux Mint (.deb)](https://github.com/jahromewalker-collab/desktop-guard/releases/download/v0.1.1/desktop-guard_0.1.1_all.deb)**
+**[Download Desktop Guard for Linux Mint (.deb)](https://github.com/jahromewalker-collab/desktop-guard/releases/download/v0.1.2/desktop-guard_0.1.2_all.deb)**
 
 1. Open your **Downloads** folder and double-click the Desktop Guard file ending in `.deb`.
 2. Click **Install Package** and enter your password if prompted.
@@ -21,7 +21,7 @@ This is an early preview. The dashboard, ClamAV file scanning, and quarantine wo
 Open the Debian package in Mint’s package installer, or run the following from the folder containing the package.
 
 ```bash
-sudo apt install ./desktop-guard_0.1.1_all.deb
+sudo apt install ./desktop-guard_0.1.2_all.deb
 ```
 
 Open Desktop Guard from the application menu. APT installs the required tools from your configured repositories. The package uses your existing system services and configuration. The Settings page shows the current ClamAV watched folders and exclusions. Choose **Watch my Home folder** to opt into the Home profile. It excludes the default cache, Trash, Steam library and quarantine paths and saves the original ClamAV configuration before applying changes.
