@@ -5,6 +5,7 @@ import re
 import sqlite3
 import stat
 import subprocess
+import tempfile
 import uuid
 from datetime import datetime
 from pathlib import Path
@@ -73,6 +74,45 @@ def scan_result(output, code, scope):
             results["detections"].append({"path": path, "signature": signature, "identity": identity})
     return results
 
+AUTOSTART_ENTRY = """[Desktop Entry]
+Type=Application
+Name=Desktop Guard
+Comment=Start Desktop Guard in the system tray
+Exec=/usr/bin/desktop-guard --start-in-tray
+TryExec=/usr/bin/desktop-guard
+Icon=desktop-guard
+Terminal=false
+X-GNOME-Autostart-enabled=true
+X-Desktop-Guard-Managed=true
+"""
+
+def autostart_path():
+    config = Path(os.environ.get("XDG_CONFIG_HOME") or HOME / ".config")
+    return config / "autostart" / "desktop-guard.desktop"
+
+def autostart_enabled():
+    entry = read(autostart_path())
+    return bool(entry and not any(flag in entry.splitlines() for flag in (
+        "Hidden=true", "X-GNOME-Autostart-enabled=false")))
+
+def set_autostart(enabled):
+    path = autostart_path()
+    if path.is_symlink() or (path.exists() and
+                            "X-Desktop-Guard-Managed=true" not in read(path).splitlines()):
+        raise ValueError("This startup entry is managed outside Desktop Guard. Change it in Startup Applications.")
+    if enabled:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.NamedTemporaryFile(dir=path.parent, mode="w", delete=False) as entry:
+            name = Path(entry.name)
+            try:
+                entry.write(AUTOSTART_ENTRY)
+                entry.flush()
+                name.replace(path)
+            finally:
+                name.unlink(missing_ok=True)
+    else:
+        path.unlink(missing_ok=True)
+
 class Store:
     def __init__(self, directory=DATA):
         self.directory = directory
@@ -91,6 +131,15 @@ class Store:
     def save_tray(self, enabled):
         with self.db:
             self.db.execute("REPLACE INTO settings(key, value) VALUES ('tray', ?)", (int(enabled),))
+
+    def privacy_notifications_enabled(self):
+        row = self.db.execute("SELECT value FROM settings WHERE key = 'capture_notifications'").fetchone()
+        return bool(row[0]) if row else False
+
+    def save_privacy_notifications(self, enabled):
+        with self.db:
+            self.db.execute("REPLACE INTO settings(key, value) VALUES ('capture_notifications', ?)",
+                            (int(enabled),))
 
     def save(self, result):
         with self.db:

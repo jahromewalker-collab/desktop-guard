@@ -7,6 +7,7 @@ import shutil
 import signal
 import socket
 import subprocess
+import sys
 import threading
 import time
 from pathlib import Path
@@ -17,7 +18,15 @@ gi.require_version("Gtk", "3.0")
 gi.require_version("Gdk", "3.0")
 from gi.repository import Gdk, GdkPixbuf, Gio, GLib, Gtk, Pango
 
-from backend import ADMIN, HOME, Store, capture, scan_command, scan_result, status
+try:
+    gi.require_version("AyatanaAppIndicator3", "0.1")
+    from gi.repository import AyatanaAppIndicator3
+except (ImportError, ValueError):
+    AyatanaAppIndicator3 = None
+
+from privacy import activity, flatpak_permissions
+from backend import (ADMIN, HOME, Store, autostart_enabled, capture, scan_command,
+                     scan_result, set_autostart, status)
 
 ASSETS = Path(__file__).resolve().parent
 ICON = next(p for p in (ASSETS / "desktop-guard.png", ASSETS.parent / "assets/desktop-guard.png")
@@ -130,7 +139,11 @@ def button(title, action, style=None):
 
 class DesktopGuard(Gtk.Application):
     def __init__(self):
-        super().__init__(application_id="io.github.desktopguard.DesktopGuard")
+        super().__init__(application_id="io.github.desktopguard.DesktopGuard",
+                         flags=Gio.ApplicationFlags.HANDLES_COMMAND_LINE)
+        self.start_in_tray = False
+        self.add_main_option("start-in-tray", 0, GLib.OptionFlags.NONE, GLib.OptionArg.NONE,
+                             "Start Desktop Guard in the system tray", None)
         self.window = None
         self.store = Store()
         self.busy = False
@@ -138,6 +151,21 @@ class DesktopGuard(Gtk.Application):
         self.cancelled = False
         self.scan_started = None
         self.tray_enabled = self.store.tray_enabled()
+        self.capture_notifications = self.store.privacy_notifications_enabled()
+        self.last_capture = {}
+        self.privacy_polling = False
+        self.permissions_loading = False
+        show_privacy = Gio.SimpleAction.new("show-privacy", None)
+        show_privacy.connect("activate", self.show_privacy)
+        self.add_action(show_privacy)
+
+    def do_command_line(self, command_line):
+        tray_requested = command_line.get_options_dict().contains("start-in-tray")
+        if self.window is None:
+            self.start_in_tray = tray_requested
+        if not tray_requested or self.window is None:
+            self.activate()
+        return 0
 
     def do_activate(self):
         if self.window:
@@ -170,6 +198,7 @@ class DesktopGuard(Gtk.Application):
         for name, handler, symbol in (
             ("Overview", self.overview, "go-home-symbolic"), ("Scan history", self.history, "document-open-recent-symbolic"),
             ("Quarantine", self.quarantine, "changes-prevent-symbolic"), ("Firewall", self.firewall, "firewall"),
+            ("Privacy", self.privacy, "security-high-symbolic"),
             ("Settings", self.settings, "preferences-system-symbolic"), ("About", self.about, "help-about-symbolic"),
         ):
             content = box(spacing=14)
@@ -186,19 +215,26 @@ class DesktopGuard(Gtk.Application):
             self.navigation[name] = item
             add(sidebar, self.navigation[name])
             handler(content)
-        self.tray = Gtk.StatusIcon.new_from_file(str(ICON))
-        self.tray.set_tooltip_text("Desktop Guard")
-        self.tray.connect("activate", lambda *_: self.window.present())
-        self.tray.connect("popup-menu", self.tray_menu)
+        self.setup_tray()
         GLib.timeout_add_seconds(1, self.update_elapsed)
         GLib.timeout_add_seconds(30, self.refresh_status)
+        GLib.timeout_add_seconds(3, self.poll_privacy)
         self.refresh_status()
         self.refresh_history()
-        self.window.show_all()
         self.navigate("Overview")
+        if self.start_in_tray:
+            root.show_all()
+            GLib.timeout_add_seconds(4, self.check_startup_tray)
+        else:
+            self.window.show_all()
+
+    def check_startup_tray(self):
+        if not self.tray_available():
+            self.window.present()
+        return False
 
     def close(self, *_):
-        if self.tray_enabled and self.tray.is_embedded():
+        if self.tray_enabled and self.tray_available():
             self.window.hide()
         else:
             self.exit()
@@ -208,10 +244,51 @@ class DesktopGuard(Gtk.Application):
         if self.busy:
             self.message("An operation is running. Let it finish or cancel the file scan first.")
             return
-        self.tray.set_visible(False)
+        if self.indicator:
+            self.indicator.set_status(AyatanaAppIndicator3.IndicatorStatus.PASSIVE)
+        elif self.tray:
+            self.tray.set_visible(False)
         self.quit()
 
-    def tray_menu(self, icon, mouse_button, timestamp):
+    def setup_tray(self):
+        self.indicator = None
+        self.tray = None
+        self.tray_watcher = None
+        if AyatanaAppIndicator3 is not None:
+            try:
+                self.tray_watcher = Gio.DBusProxy.new_for_bus_sync(
+                    Gio.BusType.SESSION, Gio.DBusProxyFlags.DO_NOT_AUTO_START, None,
+                    "org.kde.StatusNotifierWatcher", "/StatusNotifierWatcher",
+                    "org.kde.StatusNotifierWatcher", None)
+            except GLib.Error:
+                pass
+        if self.tray_watcher and self.tray_watcher.get_name_owner():
+            self.indicator = AyatanaAppIndicator3.Indicator.new(
+                "desktop-guard", str(ICON), AyatanaAppIndicator3.IndicatorCategory.APPLICATION_STATUS)
+            menu, open_item = self.make_tray_menu()
+            self.indicator.set_menu(menu)
+            self.indicator.set_secondary_activate_target(open_item)
+            self.indicator.set_title("Desktop Guard")
+            self.indicator.set_status(AyatanaAppIndicator3.IndicatorStatus.ACTIVE)
+        else:
+            self.tray = Gtk.StatusIcon.new_from_file(str(ICON))
+            self.tray.set_tooltip_text("Desktop Guard")
+            self.tray.connect("activate", lambda *_: self.window.present())
+            self.tray.connect("popup-menu", self.tray_menu)
+
+    def tray_available(self):
+        if self.indicator:
+            registered = self.tray_watcher.get_cached_property("IsStatusNotifierHostRegistered")
+            return bool(self.tray_watcher.get_name_owner() and registered and registered.get_boolean())
+        return bool(self.tray and self.tray.is_embedded())
+
+    def set_tray_title(self, title):
+        if self.indicator:
+            self.indicator.set_title(title)
+        elif self.tray:
+            self.tray.set_tooltip_text(title)
+
+    def make_tray_menu(self):
         menu = Gtk.Menu()
         for title, action in (("Open Desktop Guard", self.window.present),
                               ("Scan Home", lambda: self.scan([HOME], "Home folder")),
@@ -220,6 +297,10 @@ class DesktopGuard(Gtk.Application):
             item.connect("activate", lambda _, callback=action: callback())
             menu.append(item)
         menu.show_all()
+        return menu, menu.get_children()[0]
+
+    def tray_menu(self, icon, mouse_button, timestamp):
+        menu, _ = self.make_tray_menu()
         menu.popup(None, None, Gtk.StatusIcon.position_menu, icon, mouse_button, timestamp)
 
     def navigate(self, name):
@@ -232,6 +313,9 @@ class DesktopGuard(Gtk.Application):
                 style.remove_class("selected")
         if name == "Quarantine":
             self.refresh_quarantine()
+        elif name == "Privacy":
+            self.poll_privacy()
+            self.refresh_permissions()
 
     def overview(self, page):
         add(page, label("Overview", "title"), label(socket.gethostname(), "muted"))
@@ -323,13 +407,138 @@ class DesktopGuard(Gtk.Application):
         self.network_items = box()
         add(page, self.network_items)
 
+    def privacy(self, page):
+        add(page, label("Privacy", "title"))
+        capture = card("Device activity", "camera-photo-symbolic")
+        self.microphone_label = label("Checking activity…")
+        self.camera_label = label("Checking activity…")
+        self.camera_open_label = label("Checking device access…", "muted")
+        add(capture, label("Microphone", "brand"), self.microphone_label,
+            label("Camera", "brand"), self.camera_label, self.camera_open_label,
+            label("Shows capture Desktop Guard can see in your session. Some apps use devices directly.",
+                  "muted"))
+        notifications = Gtk.CheckButton(label="Notify me when visible capture starts")
+        notifications.set_active(self.capture_notifications)
+        notifications.connect("toggled", self.toggle_capture_notifications)
+        add(capture, notifications)
+        permissions = card("Known Flatpak permissions", "changes-prevent-symbolic")
+        self.permissions_list = box()
+        add(permissions, label("Permissions indicate possible access. Sites can have separate permissions "
+                               "in your browser.", "muted"),
+            button("Refresh permissions", self.refresh_permissions), self.permissions_list)
+        add(page, capture, permissions)
+
+    def show_privacy(self, *_):
+        self.activate()
+        self.navigate("Privacy")
+
+    def toggle_capture_notifications(self, toggle):
+        self.capture_notifications = toggle.get_active()
+        self.store.save_privacy_notifications(self.capture_notifications)
+        self.last_capture.clear()
+        if self.capture_notifications:
+            self.poll_privacy()
+        else:
+            for kind in ("Microphone", "Camera"):
+                self.withdraw_notification("capture-" + kind.lower())
+
+    def poll_privacy(self):
+        visible = self.window.get_visible() and self.stack.get_visible_child_name() == "Privacy"
+        if self.privacy_polling or not (visible or self.capture_notifications):
+            return True
+        self.privacy_polling = True
+
+        def collect():
+            try:
+                capture, handles = activity()
+            except Exception:
+                capture, handles = {"Microphone": None, "Camera": None}, None
+            GLib.idle_add(self.show_capture, capture, handles)
+
+        threading.Thread(target=collect, daemon=True).start()
+        return True
+
+    def show_capture(self, capture, handles):
+        self.privacy_polling = False
+        for kind, target in (("Microphone", self.microphone_label), ("Camera", self.camera_label)):
+            apps = capture[kind]
+            if apps is None:
+                target.set_text("Activity unavailable")
+                self.last_capture.pop(kind, None)
+                continue
+            target.set_text("Capture detected · " + ", ".join(sorted(apps)) if apps else
+                            "No capture detected in this session")
+            previous = self.last_capture.get(kind)
+            self.last_capture[kind] = apps
+            if self.capture_notifications and previous is not None and (started := apps - previous):
+                notice = Gio.Notification.new(kind + " capture detected")
+                notice.set_body(", ".join(sorted(started)))
+                notice.set_default_action("app.show-privacy")
+                self.send_notification("capture-" + kind.lower(), notice)
+        if handles is None:
+            note = "Direct video device activity unavailable."
+        elif handles:
+            note = "Video device open · " + ", ".join(sorted(handles))
+        else:
+            note = "No open video devices visible to your account."
+        self.camera_open_label.set_text(note)
+        return False
+
+    def refresh_permissions(self):
+        if self.permissions_loading:
+            return
+        self.permissions_loading = True
+        self.clear(self.permissions_list)
+        add(self.permissions_list, label("Reading Flatpak permissions…", "muted"))
+        self.permissions_list.show_all()
+
+        def collect():
+            try:
+                entries, incomplete = flatpak_permissions()
+            except Exception:
+                entries, incomplete = None, True
+            GLib.idle_add(self.show_permissions, entries, incomplete)
+
+        threading.Thread(target=collect, daemon=True).start()
+
+    def show_permissions(self, entries, incomplete):
+        self.permissions_loading = False
+        self.clear(self.permissions_list)
+        if entries is None:
+            add(self.permissions_list, label("Flatpak permissions unavailable.", "muted"))
+        elif not entries:
+            add(self.permissions_list, label("No relevant permissions found.", "muted"))
+        else:
+            for name, app_id, installation, flags in entries:
+                row = box(spacing=4)
+                add(row, label(name, "brand"),
+                    label(f"{app_id} · {installation}", "muted"), label("\n".join(flags)))
+                add(self.permissions_list, row)
+        if incomplete and entries is not None:
+            add(self.permissions_list, label("Some permissions could not be read.", "muted"))
+        self.permissions_list.show_all()
+        return False
+
     def settings(self, page):
         add(page, label("Settings", "title"), label("Real-time protection", "brand"))
         self.watched_folders = label("", "muted")
         tray = Gtk.CheckButton(label="Close window to system tray")
         tray.set_active(self.tray_enabled)
         tray.connect("toggled", self.change_tray)
-        add(page, self.watched_folders, button("Watch my Home folder", self.watch_home), tray)
+        startup = Gtk.CheckButton(label="Start Desktop Guard at login")
+        startup.set_active(autostart_enabled())
+        startup.connect("toggled", self.change_autostart)
+        add(page, self.watched_folders, button("Watch my Home folder", self.watch_home),
+            label("Desktop app", "brand"), startup, tray)
+
+    def change_autostart(self, widget):
+        try:
+            set_autostart(widget.get_active())
+        except (OSError, ValueError) as error:
+            widget.handler_block_by_func(self.change_autostart)
+            widget.set_active(autostart_enabled())
+            widget.handler_unblock_by_func(self.change_autostart)
+            self.message(str(error))
 
     def change_tray(self, widget):
         self.tray_enabled = widget.get_active()
@@ -540,7 +749,7 @@ class DesktopGuard(Gtk.Application):
             self.scan_started = None
         self.cancelled = False
         self.stage.set_text(title)
-        self.tray.set_tooltip_text(title)
+        self.set_tray_title(title)
         self.cancel_button.set_sensitive(cancellable)
         if milestones:
             self.progress.set_fraction(milestones[0])
@@ -558,7 +767,7 @@ class DesktopGuard(Gtk.Application):
         self.busy = False
         self.process = None
         self.cancel_button.set_sensitive(False)
-        self.tray.set_tooltip_text("Desktop Guard")
+        self.set_tray_title("Desktop Guard")
         if self.cancelled:
             self.stage.set_text("Scan cancelled")
             return False
@@ -700,4 +909,4 @@ class DesktopGuard(Gtk.Application):
         return accepted
 
 if __name__ == "__main__":
-    raise SystemExit(DesktopGuard().run())
+    raise SystemExit(DesktopGuard().run(sys.argv))
