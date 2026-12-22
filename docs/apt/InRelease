@@ -1,0 +1,25 @@
+-----BEGIN PGP SIGNED MESSAGE-----
+Hash: SHA512
+
+Date: Tue, 22 Dec 2026 13:25:37 +0000
+Label: Desktop Guard
+Origin: Desktop Guard
+MD5Sum:
+ 2ef58626d45e1ef5aefdd2b34f43b493              829 Packages
+ 1b17793bd6f66fb7d3c79ddc9a6ece7c              570 Packages.gz
+SHA1:
+ 0c92b517073dfc0de5ed170b7031badea9013a3d              829 Packages
+ 188f5d564e9aef599e863fb0e2374cd2c543d5d3              570 Packages.gz
+SHA256:
+ c6fddc2faecf7f93f56175cfcb6bae3efc81d3aceae2e420ec7c9df701815087              829 Packages
+ 8c5f9275790bb4c3a6049b318b3b31073ee2da78b565076af5f7d67eb76869bd              570 Packages.gz
+SHA512:
+ 9a01a5bf74020eca59265a9ef83e7b9af1aa9e4b95070f98e8262a9c39293b4f5cac208fa5648c5f0c1d934610b414ce179c24f5efc487f5e2edfb9f499f9c61              829 Packages
+ 4cbfe46c41d7cfe7a56ed7bae6eb8b6a3a612ec7059936263ea09599c20740b6d65fe147f8345931ee969cdc7e65769174ee9ea4f746b16462d50991f44fe657              570 Packages.gz
+-----BEGIN PGP SIGNATURE-----
+
+iHUEARYKAB0WIQQtmyb25znBhFNwD/pRHwC/tTk3qgUCayp6UQAKCRBRHwC/tTk3
+qpeOAQCOwOSKY/m0jaC+uOxxwWo4HVNyKHJgteGOqwCtsor1tAEA42bMTBq2vfns
+p9nxmQJqhLaDtYd0+Zge5H3uDoAxDQA=
+=TK54
+-----END PGP SIGNATURE-----
